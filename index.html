@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>專業商用報價計算系統</title>
+    <title>專業商用報價系統</title>
     <style>
         :root {
             --primary-color: #2c3e50;
@@ -50,7 +50,6 @@
             margin: 0;
             font-size: 28px;
             color: var(--primary-color);
-            text-transform: uppercase;
             letter-spacing: 2px;
         }
 
@@ -59,7 +58,6 @@
             color: #666;
         }
 
-        /* 表格區 */
         table {
             width: 100%;
             border-collapse: collapse;
@@ -108,7 +106,6 @@
         .col-subtotal { width: 15%; text-align: right; font-weight: 600; font-family: 'Consolas', monospace; }
         .col-action { width: 10%; text-align: center; }
 
-        /* 按鈕元件 */
         .btn {
             cursor: pointer;
             border: none;
@@ -146,7 +143,6 @@
         }
         .btn-print:hover { background-color: #1a252f; box-shadow: 0 4px 12px rgba(0,0,0,0.15); }
 
-        /* 設定區 */
         .settings-wrapper {
             display: grid;
             grid-template-columns: repeat(2, 1fr);
@@ -165,12 +161,8 @@
             color: #555;
         }
 
-        #custom-tax-group {
-            margin-top: 10px;
-            display: none;
-        }
+        #custom-tax-group { margin-top: 10px; display: none; }
 
-        /* 計算摘要 */
         .summary-box {
             margin-left: auto;
             width: 380px;
@@ -192,9 +184,7 @@
             color: var(--primary-color);
         }
 
-        .val-font {
-            font-family: 'Consolas', 'Courier New', monospace;
-        }
+        .val-font { font-family: 'Consolas', 'Courier New', monospace; }
 
         .footer-actions {
             margin-top: 50px;
@@ -204,7 +194,6 @@
             justify-content: flex-end;
         }
 
-        /* 列印配置 */
         @media print {
             @page { margin: 1cm; }
             body { background: white; padding: 0; }
@@ -251,27 +240,31 @@
                 <option value="custom">自訂稅率</option>
             </select>
             <div id="custom-tax-group">
-                <input type="number" id="custom-tax-input" placeholder="請輸入稅率百分比" oninput="calculateAll()">
+                <input type="number" id="custom-tax-input" placeholder="輸入稅率 %" oninput="calculateAll()">
             </div>
         </div>
         <div class="setting-field">
-            <label>折扣率 (Discount %)</label>
-            <input type="number" id="discount-rate" placeholder="例如輸入 10 代表折扣 10%" value="0" min="0" oninput="calculateAll()">
-            <small style="color: #999; margin-top: 5px; display: block;">* 計算公式：小計合計 × N%</small>
+            <label>實收比例 (Discount %)</label>
+            <input type="number" id="discount-rate" placeholder="100 代表原價" value="100" min="0" oninput="calculateAll()">
+            <small style="color: #666; margin-top: 5px; display: block;">* 例如：輸入 90 代表打九折（實收 90%）</small>
         </div>
     </div>
 
     <div class="summary-box">
         <div class="summary-line">
-            <span>項目小計合計</span>
+            <span>項目原始合計</span>
             <span class="val-font" id="res-subtotal">0</span>
         </div>
         <div class="summary-line">
-            <span>折扣金額 (<span id="res-discount-pct">0</span>%)</span>
-            <span class="val-font" style="color: var(--danger-color);" id="res-discount-amount">- 0</span>
+            <span>折扣差額 (折讓)</span>
+            <span class="val-font" style="color: var(--danger-color);" id="res-discount-diff">- 0</span>
+        </div>
+        <div class="summary-line" style="font-weight: 600;">
+            <span>實收小計 (已折抵)</span>
+            <span class="val-font" id="res-after-discount">0</span>
         </div>
         <div class="summary-line">
-            <span>稅額計算</span>
+            <span>營業稅額</span>
             <span class="val-font" id="res-tax">0</span>
         </div>
         <div class="summary-line total">
@@ -293,14 +286,13 @@
     const now = new Date();
     document.getElementById('current-date').textContent = `報價日期：${now.getFullYear()} / ${String(now.getMonth()+1).padStart(2,'0')} / ${String(now.getDate()).padStart(2,'0')}`;
 
-    // 初始化第一筆資料
     window.onload = () => addNewRow();
 
     function addNewRow() {
         const tbody = document.getElementById('items-list');
         const row = document.createElement('tr');
         row.innerHTML = `
-            <td><input type="text" placeholder="輸入內容描述" class="item-name"></td>
+            <td><input type="text" placeholder="輸入品項描述" class="item-name"></td>
             <td><input type="number" value="1" min="0" step="any" class="item-qty" oninput="calculateAll()"></td>
             <td><input type="number" value="0" min="0" step="any" class="item-price" oninput="calculateAll()"></td>
             <td class="col-subtotal val-font row-subtotal">0</td>
@@ -341,7 +333,6 @@
             const qty = parseFloat(qtyIn.value);
             const price = parseFloat(priceIn.value);
 
-            // 防呆
             let valid = true;
             if (isNaN(qty) || qty < 0) { qtyIn.classList.add('invalid'); valid = false; } else { qtyIn.classList.remove('invalid'); }
             if (isNaN(price) || price < 0) { priceIn.classList.add('invalid'); valid = false; } else { priceIn.classList.remove('invalid'); }
@@ -355,20 +346,21 @@
             }
         });
 
-        // 折扣計算: Amount * N%
+        // 實收折扣計算 (輸入 90 代表收 90%)
         const discountRateInput = document.getElementById('discount-rate');
-        let dRate = parseFloat(discountRateInput.value) || 0;
-        if (dRate < 0) {
+        let receivePct = parseFloat(discountRateInput.value);
+        
+        if (isNaN(receivePct) || receivePct < 0) {
             discountRateInput.classList.add('invalid');
-            dRate = 0;
+            receivePct = 100; // 預設不打折
         } else {
             discountRateInput.classList.remove('invalid');
         }
         
-        const discountVal = totalRawSubtotal * (dRate / 100);
-        const afterDiscount = totalRawSubtotal - discountVal;
+        const afterDiscount = totalRawSubtotal * (receivePct / 100);
+        const discountDiff = totalRawSubtotal - afterDiscount; // 這是折掉的金額
 
-        // 稅金計算
+        // 稅金計算 (基於實收金額計算)
         const taxSelect = document.getElementById('tax-select').value;
         let tRate = 0;
         if (taxSelect === 'custom') {
@@ -382,10 +374,10 @@
         const taxVal = afterDiscount * tRate;
         const grandTotal = afterDiscount + taxVal;
 
-        // 更新介面
+        // 更新顯示
         document.getElementById('res-subtotal').innerText = formatNum(totalRawSubtotal);
-        document.getElementById('res-discount-pct').innerText = dRate;
-        document.getElementById('res-discount-amount').innerText = `- ${formatNum(discountVal)}`;
+        document.getElementById('res-discount-diff').innerText = `- ${formatNum(discountDiff)}`;
+        document.getElementById('res-after-discount').innerText = formatNum(afterDiscount);
         document.getElementById('res-tax').innerText = formatNum(taxVal);
         document.getElementById('res-total').innerText = formatNum(grandTotal);
     }
